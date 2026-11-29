@@ -19,10 +19,14 @@ import {
 import { Session, SessionSchema } from './schemas/session.schema';
 import { SetAttempt, SetAttemptSchema } from './schemas/set-attempt.schemas';
 import { AiModule } from '../ai/ai.module';
+import { ChatGptModule } from '../chatgpt/chatgpt.module';
+import { SessionInferenceService } from './ai/session-inference.service';
+import { InferenceTestController } from './ai/inference-test.controller';
 
 @Module({
   imports: [
     AiModule,
+    ChatGptModule,
     MongooseModule.forFeature([
       { name: QuestionSet.name, schema: QuestionSetSchema },
       { name: LiveQuestion.name, schema: LiveQuestionSchema },
@@ -33,7 +37,7 @@ import { AiModule } from '../ai/ai.module';
       { name: Topic.name, schema: TopicSchema },
     ]),
   ],
-  controllers: [SessionsController],
-  providers: [SessionsService],
+  controllers: [SessionsController, InferenceTestController],
+  providers: [SessionsService, SessionInferenceService],
 })
 export class SessionsModule {}
