@@ -9,6 +9,7 @@ import { ChatGptLinkService } from './chatgpt-link.service';
 import { ChatGptController } from './chatgpt.controller';
 import { ChatGptVault } from './chatgpt-vault';
 import { LocalLinkGuard } from './local-link.guard';
+import { ChatGptAccountService } from './chatgpt-account.service';
 
 @Module({
   imports: [
@@ -18,6 +19,11 @@ import { LocalLinkGuard } from './local-link.guard';
     ]),
   ],
   controllers: [ChatGptController],
-  providers: [ChatGptLinkService, ChatGptVault, LocalLinkGuard],
+  providers: [
+    ChatGptLinkService,
+    ChatGptVault,
+    LocalLinkGuard,
+    ChatGptAccountService,
+  ],
 })
 export class ChatGptModule {}

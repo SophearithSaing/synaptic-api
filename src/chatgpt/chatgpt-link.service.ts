@@ -47,6 +47,15 @@ export class ChatGptLinkService {
   ) {}
 
   /**
+   * Cancels any pending callback on the linking instance.
+   *
+   * @param userId Signed-in Synaptic account.
+   */
+  cancel(userId: string): void {
+    this.pending.delete(userId);
+  }
+
+  /**
    * Starts a local, user-bound OAuth attempt.
    *
    * @param userId Signed-in Synaptic account.
