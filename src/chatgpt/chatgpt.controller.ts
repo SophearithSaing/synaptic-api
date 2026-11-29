@@ -77,12 +77,12 @@ export class ChatGptController {
    * Deletes the user's stored connection.
    *
    * @param request Authenticated request.
+   * @returns Whether provider-side revocation was confirmed.
    */
   @Delete()
-  @HttpCode(204)
-  async unlink(@Req() request: RequestWithUser): Promise<void> {
+  unlink(@Req() request: RequestWithUser): Promise<{ revoked: boolean }> {
     this.links.cancel(request.user.userId);
-    await this.accounts.unlink(request.user.userId);
+    return this.accounts.unlink(request.user.userId);
   }
 
   /**

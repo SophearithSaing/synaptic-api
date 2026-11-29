@@ -8,6 +8,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { z } from 'zod';
 import { ChatGptConnection } from './chatgpt-connection.schema';
+import { ChatGptVault } from './chatgpt-vault';
 import {
   ChatGptAccessService,
   type ChatGptAccess,
@@ -29,6 +30,7 @@ export class ChatGptAccountService {
     @InjectModel(ChatGptConnection.name)
     private readonly connections: Model<ChatGptConnection>,
     private readonly access: ChatGptAccessService,
+    private readonly vault: ChatGptVault,
   ) {}
 
   /**
@@ -82,12 +84,32 @@ export class ChatGptAccountService {
   }
 
   /**
-   * Removes local access to the authenticated user's grant.
+   * Removes local access and attempts to revoke the renewable session.
    *
    * @param userId Authenticated account ID.
+   * @returns Whether provider-side revocation was confirmed.
    */
-  async unlink(userId: string): Promise<void> {
-    await this.connections.deleteOne({ _id: userId }).exec();
+  async unlink(userId: string): Promise<{ revoked: boolean }> {
+    const link = await this.connections.findByIdAndDelete(userId).lean().exec();
+    if (!link) return { revoked: false };
+    try {
+      const grant = this.vault.open(userId, link.credentials);
+      const response = await fetch(
+        'https://auth.openai.com/api/accounts/oauth/revoke',
+        {
+          method: 'POST',
+          signal: AbortSignal.timeout(15000),
+          body: new URLSearchParams({
+            client_id: grant.clientId,
+            token: grant.refreshToken,
+            token_type_hint: 'refresh_token',
+          }),
+        },
+      );
+      return { revoked: response.ok };
+    } catch {
+      return { revoked: false };
+    }
   }
 
   /**

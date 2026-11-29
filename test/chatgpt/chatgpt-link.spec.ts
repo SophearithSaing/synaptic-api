@@ -13,9 +13,9 @@ describe('local ChatGPT linking', () => {
   const vault = new ChatGptVault(config);
   const connections = {
     findById: jest.fn().mockReturnValue({
-      lean: () => ({ exec: async () => null }),
+      lean: () => ({ exec: () => Promise.resolve(null) }),
     }),
-    create: jest.fn(),
+    create: jest.fn<void, [{ _id: string; credentials: string }]>(),
   };
   const service = new ChatGptLinkService(
     connections as never,

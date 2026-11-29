@@ -217,21 +217,27 @@ export class ChatGptLinkService {
       })
       .parse(await keys.json());
     try {
-      const decoded = this.jwt.decode(token, { complete: true });
+      const decoded = this.jwt.decode<{ header: { kid?: string } } | null>(
+        token,
+        { complete: true },
+      );
       const key = jwks.keys.find(
         (item) => item.kid === decoded?.header.kid && item.kty === 'RSA',
       );
       if (!key) throw new Error();
-      const payload = await this.jwt.verifyAsync(token, {
-        publicKey: createPublicKey({ format: 'jwk', key }).export({
-          type: 'spki',
-          format: 'pem',
-        }),
-        algorithms: ['RS256'],
-        issuer,
-        audience: clientId,
-        nonce,
-      });
+      const payload = await this.jwt.verifyAsync<Record<string, unknown>>(
+        token,
+        {
+          publicKey: createPublicKey({ format: 'jwk', key }).export({
+            type: 'spki',
+            format: 'pem',
+          }),
+          algorithms: ['RS256'],
+          issuer,
+          audience: clientId,
+          nonce,
+        },
+      );
       return z
         .object({ exp: z.number(), sub: z.string().min(1) })
         .parse(payload).sub;

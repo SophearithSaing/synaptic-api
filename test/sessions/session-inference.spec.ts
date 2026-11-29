@@ -13,10 +13,12 @@ describe('session inference routing', () => {
   afterEach(() => jest.restoreAllMocks());
 
   it('uses only the linked student’s token and model for ChatGPT requests', async () => {
-    const resolve = jest.fn(async (id: string) =>
-      id === 'alice'
-        ? { model: 'selected-model', accessToken: 'alice-token' }
-        : null,
+    const resolve = jest.fn((id: string) =>
+      Promise.resolve(
+        id === 'alice'
+          ? { model: 'selected-model', accessToken: 'alice-token' }
+          : null,
+      ),
     );
     const http = jest
       .spyOn(globalThis, 'fetch')
@@ -69,10 +71,11 @@ describe('session inference routing', () => {
     const service = new SessionInferenceService(
       new ConfigService({ TOGETHER_API_KEY: 'default-key' }),
       {
-        resolve: async () => ({
-          model: 'selected-model',
-          accessToken: 'alice-token',
-        }),
+        resolve: () =>
+          Promise.resolve({
+            model: 'selected-model',
+            accessToken: 'alice-token',
+          }),
       } as never,
     );
     await expect(service.complete('alice', prompt)).rejects.toThrow('ChatGPT');
