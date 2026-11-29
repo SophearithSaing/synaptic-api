@@ -11,6 +11,9 @@ export class ChatGptConnection {
 
   @Prop({ type: String, default: null })
   model: string | null;
+
+  @Prop({ type: Date })
+  refreshingUntil?: Date;
 }
 
 export const ChatGptConnectionSchema =

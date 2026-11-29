@@ -8,7 +8,10 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { z } from 'zod';
 import { ChatGptConnection } from './chatgpt-connection.schema';
-import { ChatGptVault } from './chatgpt-vault';
+import {
+  ChatGptAccessService,
+  type ChatGptAccess,
+} from './chatgpt-access.service';
 
 const catalog = z.object({
   models: z.array(
@@ -25,7 +28,7 @@ export class ChatGptAccountService {
   constructor(
     @InjectModel(ChatGptConnection.name)
     private readonly connections: Model<ChatGptConnection>,
-    private readonly vault: ChatGptVault,
+    private readonly access: ChatGptAccessService,
   ) {}
 
   /**
@@ -53,7 +56,7 @@ export class ChatGptAccountService {
    */
   async models(userId: string): Promise<{ id: string; name: string }[]> {
     const link = await this.requireLink(userId);
-    return this.fetchModels(userId, link.credentials);
+    return this.fetchModels(link.accessToken);
   }
 
   /**
@@ -64,7 +67,7 @@ export class ChatGptAccountService {
    */
   async select(userId: string, model: string): Promise<void> {
     const link = await this.requireLink(userId);
-    const models = await this.fetchModels(userId, link.credentials);
+    const models = await this.fetchModels(link.accessToken);
     if (!models.some((item) => item.id === model)) {
       throw new BadRequestException('Choose an available ChatGPT model');
     }
@@ -93,8 +96,8 @@ export class ChatGptAccountService {
    * @param userId Authenticated account ID.
    * @returns User-specific connection.
    */
-  private async requireLink(userId: string): Promise<ChatGptConnection> {
-    const link = await this.connections.findById(userId).lean().exec();
+  private async requireLink(userId: string): Promise<ChatGptAccess> {
+    const link = await this.access.resolve(userId);
     if (!link) throw new BadRequestException('Link a ChatGPT account first');
     return link;
   }
@@ -102,17 +105,14 @@ export class ChatGptAccountService {
   /**
    * Requests visible models with the user's own access token.
    *
-   * @param userId Authenticated account ID.
-   * @param credentials Encrypted grant.
+   * @param accessToken Current account bearer token.
    * @returns Selectable model IDs and display names.
    */
   private async fetchModels(
-    userId: string,
-    credentials: string,
+    accessToken: string,
   ): Promise<{ id: string; name: string }[]> {
-    const grant = this.vault.open(userId, credentials);
     const response = await fetch('https://api.openai.com/v1/models', {
-      headers: { Authorization: `Bearer ${grant.accessToken}` },
+      headers: { Authorization: `Bearer ${accessToken}` },
       signal: AbortSignal.timeout(15000),
     });
     if (response.status === 401)

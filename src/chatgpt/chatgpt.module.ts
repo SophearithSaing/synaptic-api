@@ -10,6 +10,7 @@ import { ChatGptController } from './chatgpt.controller';
 import { ChatGptVault } from './chatgpt-vault';
 import { LocalLinkGuard } from './local-link.guard';
 import { ChatGptAccountService } from './chatgpt-account.service';
+import { ChatGptAccessService } from './chatgpt-access.service';
 
 @Module({
   imports: [
@@ -24,6 +25,8 @@ import { ChatGptAccountService } from './chatgpt-account.service';
     ChatGptVault,
     LocalLinkGuard,
     ChatGptAccountService,
+    ChatGptAccessService,
   ],
+  exports: [ChatGptAccessService],
 })
 export class ChatGptModule {}
