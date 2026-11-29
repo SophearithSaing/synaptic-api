@@ -14,6 +14,7 @@ import { CsrfGuard } from './auth/guards/csrf.guard';
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor';
 import { QuestionsModule } from './questions/questions.module';
 import { AiModule } from './ai/ai.module';
+import { ChatGptModule } from './chatgpt/chatgpt.module';
 
 @Module({
   imports: [
@@ -40,6 +41,7 @@ import { AiModule } from './ai/ai.module';
     CategoriesModule,
     QuestionsModule,
     AiModule,
+    ChatGptModule,
   ],
   controllers: [AppController],
   providers: [

@@ -23,7 +23,7 @@ export class LoggingInterceptor implements NestInterceptor {
     const request = context.switchToHttp().getRequest<Request>();
     const response = context.switchToHttp().getResponse<Response>();
     const method = request.method;
-    const url = request.originalUrl ?? request.url;
+    const url = (request.originalUrl ?? request.url).split('?')[0];
     const startedAt = Date.now();
 
     return next.handle().pipe(
