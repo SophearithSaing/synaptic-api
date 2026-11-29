@@ -4,6 +4,40 @@ The local and hosted Synaptic APIs must use the same `DB_URI` and `DB_NAME`.
 Sign into the same Synaptic account on both. The account ID is the connection
 key; neither a session request nor a model selection accepts a user ID.
 
+## Frontend handoff
+
+Build this as an **AI provider** section in the signed-in user's settings.
+Keep the existing Synaptic login. The encryption key and OAuth tokens belong
+on the API servers; the frontend never reads or supplies them.
+
+| Action | API request | Success response |
+| --- | --- | --- |
+| Load settings | `GET /chatgpt` | `200` · `{ "linked": true, "model": null }` (model is a string once selected) |
+| Link or reconnect, **local API only** | `POST /chatgpt/link` (no body) | `201` · `{ "url": "…" }` |
+| List models | `GET /chatgpt/models` | `200` · array of `{ "id": "…", "name": "…" }` |
+| Save model | `PUT /chatgpt/model` with `{ "model": "<id>" }` | `204` · no body |
+| Unlink | `DELETE /chatgpt` | `200` · `{ "revoked": true }` or `{ "revoked": false }` |
+
+Use the existing authenticated API client. For cross-origin cookie requests,
+include credentials (`withCredentials: true` in Angular). Mutations need the
+`x-csrf-token` header matching the target API's `csrf_token` cookie.
+
+- **Unlinked:** Show Together AI as active. In the local frontend, offer
+  **Link ChatGPT**. In the hosted frontend, direct the user to their local
+  instance to link; the hosted API does not start sign-in.
+- **Returning from sign-in:** Open the returned authorization URL as a browser
+  navigation. The callback returns `204`; it does not redirect to settings
+  or notify the hosted tab. Provide a **Refresh connection** action that
+  calls `GET /chatgpt` when the user returns.
+- **Linked, no model:** Show a model picker before starting an AI task. Display
+  `name`, save `id`, and re-read settings after saving. If loading models
+  fails, show the error rather than treating the account as unlinked.
+- **Linked, model selected:** Show the model and offer **Change model** and
+  **Unlink**. Learning-session requests stay unchanged: do not send a
+  provider, model, or user ID. On inference failure, surface the API error.
+- **After unlink:** Refresh settings. Even if `revoked` is false, the Synaptic
+  connection is gone; tell the user they can finish revocation in ChatGPT.
+
 ## Configure the instances
 
 - **Both:** Set `CHATGPT_ENCRYPTION_KEY` to the same secret, generated once
