@@ -21,6 +21,7 @@ import { SetAttempt, SetAttemptSchema } from './schemas/set-attempt.schemas';
 import { AiModule } from '../ai/ai.module';
 import { ChatGptModule } from '../chatgpt/chatgpt.module';
 import { SessionInferenceService } from './ai/session-inference.service';
+import { InferenceTestController } from './ai/inference-test.controller';
 
 @Module({
   imports: [
@@ -36,7 +37,7 @@ import { SessionInferenceService } from './ai/session-inference.service';
       { name: Topic.name, schema: TopicSchema },
     ]),
   ],
-  controllers: [SessionsController],
+  controllers: [SessionsController, InferenceTestController],
   providers: [SessionsService, SessionInferenceService],
 })
 export class SessionsModule {}

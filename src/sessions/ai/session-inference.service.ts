@@ -18,6 +18,13 @@ interface SessionPrompt {
   temperature: number;
 }
 
+export interface InferenceTestResult {
+  provider: 'chatgpt' | 'together';
+  model: string;
+  thinkingEffort: 'provider-default';
+  reply: string;
+}
+
 @Injectable()
 export class SessionInferenceService {
   private readonly together: Together | null;
@@ -33,6 +40,41 @@ export class SessionInferenceService {
   }
 
   /**
+   * Tests the same provider route used by learning sessions.
+   *
+   * @param studentId Authenticated student ID.
+   * @returns Verified routing metadata and the model's diagnostic reply.
+   */
+  async test(studentId: string): Promise<InferenceTestResult> {
+    const result = await this.complete(studentId, {
+      instructions:
+        'Answer briefly. Do not invent runtime details you cannot observe.',
+      input:
+        'State your provider, model and thinking effort if known. Otherwise say unknown.',
+      temperature: 0,
+      format: {
+        type: 'json_schema',
+        json_schema: {
+          name: 'inference_test',
+          strict: true,
+          schema: {
+            type: 'object',
+            additionalProperties: false,
+            properties: { reply: { type: 'string' } },
+            required: ['reply'],
+          },
+        },
+      },
+    });
+    return {
+      provider: result.provider,
+      model: result.model,
+      thinkingEffort: 'provider-default',
+      reply: result.text,
+    };
+  }
+
+  /**
    * Runs a session prompt with the authenticated student's provider.
    *
    * @param studentId Authenticated student ID.
@@ -42,7 +84,11 @@ export class SessionInferenceService {
   async complete(
     studentId: string,
     prompt: SessionPrompt,
-  ): Promise<{ text: string; model: string }> {
+  ): Promise<{
+    text: string;
+    model: string;
+    provider: 'chatgpt' | 'together';
+  }> {
     const link = await this.access.resolve(studentId);
     if (link) {
       const text = await this.requestChatGpt(
@@ -50,7 +96,7 @@ export class SessionInferenceService {
         link.model,
         prompt,
       );
-      return { text, model: link.model };
+      return { text, model: link.model, provider: 'chatgpt' };
     }
     if (!this.together)
       throw new ServiceUnavailableException('AI is not configured');
@@ -66,7 +112,7 @@ export class SessionInferenceService {
     const text = completion.choices[0]?.message?.content;
     if (typeof text !== 'string')
       throw new ServiceUnavailableException('AI response was empty');
-    return { text, model: this.togetherModel };
+    return { text, model: this.togetherModel, provider: 'together' };
   }
 
   /**

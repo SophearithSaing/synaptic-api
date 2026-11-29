@@ -51,10 +51,12 @@ describe('session inference routing', () => {
     await expect(service.complete('alice', prompt)).resolves.toEqual({
       text: 'done',
       model: 'selected-model',
+      provider: 'chatgpt',
     });
     await expect(service.complete('bob', prompt)).resolves.toEqual({
       text: 'default',
       model: 'default-model',
+      provider: 'together',
     });
     expect(
       http.mock.calls.map(([, init]) =>
