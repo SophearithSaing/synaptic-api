@@ -138,7 +138,7 @@ describe('SessionsService', () => {
       setAttemptModel as never,
       sessionEvaluationModel as never,
       { complete: jest.fn() } as never,
-      aiService,
+      aiService as unknown as AiService,
     );
     generateLiveQuestion = jest
       .spyOn(
