@@ -44,6 +44,9 @@ $ npm run start:dev
 $ npm run start:prod
 ```
 
+For optional per-user ChatGPT inference, see
+[Link a ChatGPT subscription](docs/chatgpt.md).
+
 ## Run tests
 
 ```bash
