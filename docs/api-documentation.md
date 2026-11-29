@@ -66,6 +66,11 @@ and `OPTIONS` requests do not require the CSRF header.
 | `POST`   | `/auth/refresh`                | No   | Any        | Rotate refresh session and auth cookies.                       |
 | `POST`   | `/auth/logout`                 | No   | Any        | Revoke current refresh session and clear auth cookies.         |
 | `GET`    | `/ai/logs`                     | Yes  | Admin      | List paginated AI completion logs.                             |
+| `POST`   | `/ai/test`                     | Yes  | User/Admin | Test inference using the current user's AI provider.           |
+| `GET`    | `/chatgpt`                     | Yes  | User/Admin | Read the current user's connection status and assigned model.  |
+| `POST`   | `/chatgpt/link`                | Yes  | User/Admin | Start local ChatGPT authorization or reconnection.             |
+| `GET`    | `/chatgpt/callback`            | Yes  | User/Admin | Complete the local OAuth callback.                            |
+| `DELETE` | `/chatgpt`                     | Yes  | User/Admin | Remove the current user's connection and attempt revocation.   |
 | `POST`   | `/categories/category/create`  | Yes  | Admin      | Create category.                                               |
 | `GET`    | `/categories/categories`       | Yes  | User/Admin | List categories.                                               |
 | `GET`    | `/categories/:id`              | Yes  | User/Admin | Get category by ID.                                            |
@@ -106,7 +111,11 @@ and `OPTIONS` requests do not require the CSRF header.
 - `401 Unauthorized`: missing/invalid JWT.
 - `403 Forbidden`: non-admin calling admin route or invalid CSRF token.
 - `404 Not Found`: referenced resource does not exist.
+- `409 Conflict`: ChatGPT connection changed, is refreshing, or needs
+  reconnection. Retry after a refresh completes; otherwise follow the message.
 - `429 Too Many Requests`: rate limit exceeded.
+- `502 Bad Gateway`: ChatGPT token exchange, renewal, catalog lookup, or
+  inference failed.
 - `503 Service Unavailable`: AI evaluation unavailable or invalid AI response.
 
 ---
@@ -266,6 +275,161 @@ Side effects:
 Important errors:
 
 - `403 Invalid CSRF token`
+
+---
+
+## AI provider and connection endpoints
+
+AI routing is per authenticated Synaptic account. A linked account uses its
+ChatGPT subscription for live question generation and written-answer grading;
+an unlinked account uses Together AI (`AI_MODEL`, default
+`openai/gpt-oss-120b`). MCQ grading remains local.
+
+The backend assigns the first visible model in the linked account's catalog
+after authorization. There is no model-selection endpoint or required picker.
+Session request bodies stay unchanged: do not send a provider, model, or
+user ID. A failed ChatGPT request never silently falls back to Together.
+
+### `GET /chatgpt`
+
+Requires authentication. Reads only the current user's saved connection.
+No request body or CSRF header required.
+
+Response `200` when linked:
+
+```json
+{
+  "linked": true,
+  "model": "<assigned-model>"
+}
+```
+
+When unlinked, the response is `{ "linked": false, "model": null }`.
+Older connections can have `linked: true` and `model: null`; the model is
+assigned automatically on the next AI request.
+
+This checks stored status, not whether the credentials can currently perform
+inference. Use `POST /ai/test` to verify the connection.
+
+### `POST /chatgpt/link`
+
+Requires authentication and `X-CSRF-Token`. No request body.
+Available **only on the local API** with `CHATGPT_LOCAL_LINK=true`, request
+hostname `127.0.0.1`, and a loopback socket address.
+
+Response `201`:
+
+```json
+{
+  "url": "https://auth.openai.com/api/accounts/authorize?..."
+}
+```
+
+Open the returned URL in the same browser. The user signs in to ChatGPT and
+approves plan access. OpenAI redirects to
+`http://127.0.0.1:<PORT>/chatgpt/callback`. The local Synaptic login must
+remain available to the callback. Use this same endpoint to reconnect.
+
+The local and hosted APIs share `DB_URI`, `DB_NAME`, and
+`CHATGPT_ENCRYPTION_KEY`; the hosted API can then use the connection for
+the same Synaptic user. Tokens are encrypted server-side and never returned
+to the frontend. See [local/hosted setup](chatgpt.md) for environment settings.
+
+Important errors:
+
+- `401 Unauthorized`: missing or expired Synaptic login.
+- `403 Invalid CSRF token`.
+- `404 Not Found`: local linking is disabled or the request is not loopback.
+- `503 Service Unavailable`: invalid host ID or encryption configuration.
+
+### `GET /chatgpt/callback`
+
+Requires authentication and the same local-only checks as `/chatgpt/link`.
+This is an OAuth redirect target, not an endpoint for the frontend to call
+manually. It does not require a CSRF header; the pending OAuth state is
+validated against the initiating Synaptic user.
+
+Callback query parameters:
+
+- `state`: required, must match the pending attempt (expires after 10 minutes).
+- `code`: required on success.
+- `client_id`: issued registration ID, required for initial registration;
+  returning sign-in can omit it and reuse the saved ID.
+- `error`: provider authorization failure; the attempt is rejected.
+
+Response `204`: empty body. The encrypted connection and assigned model
+are saved. The API does **not** redirect to the frontend or send a
+cross-tab notification. Refresh `GET /chatgpt` after returning to settings.
+Do not log, share, or persist authorization URLs or callback query strings.
+
+Important errors:
+
+- `400 Bad Request`: invalid, expired, or consumed state, denied plan
+  access, invalid identity, or mismatched returning account.
+- `401 Unauthorized`: local Synaptic session is missing or expired.
+- `404 Not Found`: local linking guard rejected the request.
+- `409 Conflict`: connection changed during sign-in or no model is available.
+- `502 Bad Gateway`: provider code exchange, identity verification, or
+  model catalog lookup failed.
+
+### `DELETE /chatgpt`
+
+Requires authentication and `X-CSRF-Token`. No request body.
+Available on both local and hosted APIs.
+
+Response `200`:
+
+```json
+{
+  "revoked": true
+}
+```
+
+Deletes the current user's stored connection and attempts to revoke the
+renewable session at OpenAI. Future AI requests use Together AI.
+`revoked: false` means revocation was not confirmed (or there was no stored
+connection). The Synaptic connection is still removed. If necessary,
+instruct the user to disconnect the app in ChatGPT settings.
+
+### `POST /ai/test`
+
+Requires authentication and `X-CSRF-Token`. No request body.
+Available to normal users and admins on both local and hosted APIs.
+
+Sends a small, real diagnostic prompt through the same provider route as
+learning sessions. It consumes the current user's plan usage, or the
+application's Together usage when the user is unlinked.
+
+Response `200`:
+
+```json
+{
+  "provider": "chatgpt",
+  "model": "<assigned-model>",
+  "thinkingEffort": "provider-default",
+  "reply": "{\"reply\":\"I cannot observe my runtime configuration.\"}"
+}
+```
+
+- `provider`: `chatgpt` or `together`, confirmed by backend routing.
+- `model`: the model requested by the backend.
+- `thinkingEffort`: always `provider-default`; no explicit effort setting
+  is sent. It does not claim to expose the provider's internal setting.
+- `reply`: raw completion text, normally a JSON string containing `reply`.
+  Treat model-generated claims about its identity as unverified.
+
+The UI can offer **Test AI connection**, show a loading state, then display
+the result or API error. See [test endpoint integration](inference-test.md).
+
+Important errors:
+
+- `401 Unauthorized` or `403 Invalid CSRF token`.
+- `409 Conflict`: connection is updating, requires reconnection, or the
+  assigned model is unavailable.
+- `502 Bad Gateway`: ChatGPT failed to complete inference (including plan
+  limits) or credentials could not be renewed.
+- `503 Service Unavailable`: Together is not configured or its response
+  has no completion text.
 
 ---
 
@@ -1223,5 +1387,6 @@ For MCQ answers, `answer` and `correctAnswer` are option IDs, while
 
 ## Endpoint coverage summary
 
-- Implemented endpoints documented: 27.
-- Missing endpoints added in this update: 6.
+- Implemented endpoints documented: 38 (counted by HTTP method and path).
+- Includes per-user ChatGPT status, local linking/callback, unlinking, and
+  the authenticated AI inference test.
