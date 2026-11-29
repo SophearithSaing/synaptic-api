@@ -1,12 +1,10 @@
 import {
-  Body,
   Controller,
   Delete,
   Get,
   Header,
   HttpCode,
   Post,
-  Put,
   Query,
   Req,
   UseGuards,
@@ -16,13 +14,6 @@ import type { RequestWithUser } from '../auth/types/request-with-user.type';
 import { ChatGptLinkService } from './chatgpt-link.service';
 import { LocalLinkGuard } from './local-link.guard';
 import { ChatGptAccountService } from './chatgpt-account.service';
-import { IsNotEmpty, IsString } from 'class-validator';
-
-class SelectModelDto {
-  @IsString()
-  @IsNotEmpty()
-  model: string;
-}
 
 @Controller('chatgpt')
 @UseGuards(JwtAuthGuard)
@@ -43,34 +34,6 @@ export class ChatGptController {
     @Req() request: RequestWithUser,
   ): Promise<{ linked: boolean; model: string | null }> {
     return this.accounts.status(request.user.userId);
-  }
-
-  /**
-   * Lists models available through this user's plan.
-   *
-   * @param request Authenticated request.
-   * @returns Model IDs and display names.
-   */
-  @Get('models')
-  models(
-    @Req() request: RequestWithUser,
-  ): Promise<{ id: string; name: string }[]> {
-    return this.accounts.models(request.user.userId);
-  }
-
-  /**
-   * Saves a validated model for this user.
-   *
-   * @param request Authenticated request.
-   * @param body Model selection.
-   */
-  @Put('model')
-  @HttpCode(204)
-  select(
-    @Req() request: RequestWithUser,
-    @Body() body: SelectModelDto,
-  ): Promise<void> {
-    return this.accounts.select(request.user.userId, body.model);
   }
 
   /**

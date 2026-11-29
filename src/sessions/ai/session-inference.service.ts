@@ -45,8 +45,6 @@ export class SessionInferenceService {
   ): Promise<{ text: string; model: string }> {
     const link = await this.access.resolve(studentId);
     if (link) {
-      if (!link.model)
-        throw new ConflictException('Choose a ChatGPT model first');
       const text = await this.requestChatGpt(
         link.accessToken,
         link.model,
@@ -75,7 +73,7 @@ export class SessionInferenceService {
    * Reads a ChatGPT response through its terminal event.
    *
    * @param token Account-scoped access token.
-   * @param model User-selected model slug.
+   * @param model Assigned model slug.
    * @param prompt Session task and response schema.
    * @returns Text from the completed response.
    */
@@ -124,7 +122,9 @@ export class SessionInferenceService {
       if (error instanceof OpenAI.APIError && error.status === 401)
         throw new ConflictException('Reconnect your ChatGPT account');
       if (error instanceof OpenAI.APIError && error.status === 404)
-        throw new ConflictException('Choose another available ChatGPT model');
+        throw new ConflictException(
+          'Model unavailable; reconnect your ChatGPT account',
+        );
     }
     throw new BadGatewayException(
       'ChatGPT did not complete the request; check model access and plan limits',

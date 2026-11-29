@@ -8,11 +8,11 @@ import { Model } from 'mongoose';
 import { z } from 'zod';
 import { ChatGptConnection } from './chatgpt-connection.schema';
 import { ChatGptVault } from './chatgpt-vault';
+import { getDefaultModel } from './default-model';
 
 export interface ChatGptAccess {
-  model: string | null;
+  model: string;
   accessToken: string;
-  credentials: string;
 }
 
 @Injectable()
@@ -34,11 +34,12 @@ export class ChatGptAccessService {
     if (!link) return null;
     const grant = this.vault.open(userId, link.credentials);
     if (grant.expiresAt > Date.now() + 30000) {
-      return {
-        model: link.model,
-        accessToken: grant.accessToken,
-        credentials: link.credentials,
-      };
+      return this.resolveModel(
+        userId,
+        link.model,
+        link.credentials,
+        grant.accessToken,
+      );
     }
     const revision = { _id: userId, credentials: link.credentials };
     const refreshingUntil = new Date(Date.now() + 60000);
@@ -105,16 +106,45 @@ export class ChatGptAccessService {
         .exec();
       if (!updated.matchedCount)
         throw new ConflictException('ChatGPT connection changed');
-      return {
-        model: link.model,
+      return this.resolveModel(
+        userId,
+        link.model,
         credentials,
-        accessToken: tokens.access_token,
-      };
+        tokens.access_token,
+      );
     } catch (error) {
       await this.connections
         .updateOne(owner, { $unset: { refreshingUntil: 1 } })
         .exec();
       throw error;
     }
+  }
+
+  /**
+   * Backfills connections that were linked before automatic selection.
+   *
+   * @param userId Authenticated account ID.
+   * @param model Previously assigned model.
+   * @param credentials Current credential revision.
+   * @param accessToken Current bearer token.
+   * @returns Model and access token for inference.
+   */
+  private async resolveModel(
+    userId: string,
+    model: string | null,
+    credentials: string,
+    accessToken: string,
+  ): Promise<ChatGptAccess> {
+    if (model) return { model, accessToken };
+    const assigned = await getDefaultModel(accessToken);
+    const result = await this.connections
+      .updateOne(
+        { _id: userId, credentials, model: null },
+        { $set: { model: assigned } },
+      )
+      .exec();
+    if (!result.matchedCount)
+      throw new ConflictException('ChatGPT connection changed; retry');
+    return { model: assigned, accessToken };
   }
 }

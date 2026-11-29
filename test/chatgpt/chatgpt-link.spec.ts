@@ -15,7 +15,10 @@ describe('local ChatGPT linking', () => {
     findById: jest.fn().mockReturnValue({
       lean: () => ({ exec: () => Promise.resolve(null) }),
     }),
-    create: jest.fn<void, [{ _id: string; credentials: string }]>(),
+    create: jest.fn<
+      void,
+      [{ _id: string; credentials: string; model: string }]
+    >(),
   };
   const service = new ChatGptLinkService(
     connections as never,
@@ -65,11 +68,21 @@ describe('local ChatGPT linking', () => {
         Response.json({
           keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'test' }],
         }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          models: [
+            { slug: 'hidden', visibility: 'hide' },
+            { slug: 'first', visibility: 'list' },
+            { slug: 'second', visibility: 'list' },
+          ],
+        }),
       );
     await service.finish('alice', query);
     expect(connections.create).toHaveBeenCalledTimes(1);
     const saved = connections.create.mock.calls[0][0];
     expect(saved._id).toBe('alice');
+    expect(saved.model).toBe('first');
     expect(vault.open('alice', saved.credentials).subject).toBe('subject');
     await expect(service.finish('alice', query)).rejects.toThrow('Invalid');
   });

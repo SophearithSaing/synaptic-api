@@ -13,6 +13,7 @@ import { Model } from 'mongoose';
 import { z } from 'zod';
 import { ChatGptConnection } from './chatgpt-connection.schema';
 import { ChatGptVault } from './chatgpt-vault';
+import { getDefaultModel } from './default-model';
 
 const issuer = 'https://auth.openai.com';
 const resource = 'https://api.openai.com/v1';
@@ -172,14 +173,15 @@ export class ChatGptLinkService {
       refreshToken: tokens.data.refresh_token,
       expiresAt: Date.now() + tokens.data.expires_in * 1000,
     });
+    const model = await getDefaultModel(tokens.data.access_token);
     if (!prior) {
-      await this.connections.create({ _id: userId, credentials });
+      await this.connections.create({ _id: userId, credentials, model });
       return;
     }
     const result = await this.connections
       .updateOne(
         { _id: userId, credentials: attempt.previous },
-        { $set: { credentials } },
+        { $set: { credentials, model } },
       )
       .exec();
     if (!result.matchedCount)
