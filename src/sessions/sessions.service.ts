@@ -4,10 +4,9 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { SessionInferenceService } from './ai/session-inference.service';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import Together from 'together-ai';
 import { AiService } from '../ai/ai.service';
 import { AiLogOperation } from '../ai/schemas/ai-log.schema';
 import { QuestionSetResponseDto } from '../questions/dtos';
@@ -36,7 +35,6 @@ import {
   writtenAnswerEvaluationResponseFormat,
   writtenAnswerEvaluationsSchema,
 } from './ai/sessions-ai.constant';
-import { AiModel } from './ai/sessions-ai.enum';
 import {
   LiveGenerationPromptContext,
   RecentAcceptedQuestionContext,
@@ -102,18 +100,9 @@ export class SessionsService {
     private readonly setAttemptModel: Model<SetAttemptDocument>,
     @InjectModel(SessionEvaluation.name)
     private readonly sessionEvaluationModel: Model<SessionEvaluationDocument>,
-    private readonly configService: ConfigService,
+    private readonly inference: SessionInferenceService,
     private readonly aiService: AiService,
-  ) {
-    const apiKey = this.configService.get<string>('TOGETHER_API_KEY');
-
-    this.togetherClient = apiKey ? new Together({ apiKey }) : null;
-    this.aiModel =
-      this.configService.get<string>('AI_MODEL') ?? AiModel.GptOss120B;
-  }
-
-  private readonly togetherClient: Together | null;
-  private readonly aiModel: string;
+  ) {}
 
   /**
    * Starts a learning session for a user on a topic.
@@ -173,7 +162,7 @@ export class SessionsService {
 
     const level = 0;
     const questionType = getNextLiveQuestionType(level, []);
-    const generatedQuestion = await this.generateLiveQuestion({
+    const generatedQuestion = await this.generateLiveQuestion(studentId, {
       topicSlug: topic.slug,
       topicTitle: topic.title,
       topicDescription: topic.description,
@@ -279,7 +268,7 @@ export class SessionsService {
         liveSession.currentLevel,
         rejectedQuestion._id,
       );
-    const generatedQuestion = await this.generateLiveQuestion({
+    const generatedQuestion = await this.generateLiveQuestion(studentId, {
       topicSlug: topic.slug,
       topicTitle: topic.title,
       topicDescription: topic.description,
@@ -367,6 +356,7 @@ export class SessionsService {
     }
 
     const [answer] = await this.evaluateAnswers(
+      studentId,
       [{ questionId: liveQuestion.question.id, answer: submittedAnswer }],
       [liveQuestion.question],
     );
@@ -493,7 +483,7 @@ export class SessionsService {
       const questionType = getNextLiveQuestionType(nextLevel, []);
       const recentAcceptedQuestionContext =
         await this.getRecentAcceptedQuestionContext(liveSession._id, nextLevel);
-      const generatedQuestion = await this.generateLiveQuestion({
+      const generatedQuestion = await this.generateLiveQuestion(studentId, {
         topicSlug: topic.slug,
         topicTitle: topic.title,
         topicDescription: topic.description,
@@ -540,7 +530,7 @@ export class SessionsService {
         liveSession._id,
         liveSession.currentLevel,
       );
-    const generatedQuestion = await this.generateLiveQuestion({
+    const generatedQuestion = await this.generateLiveQuestion(studentId, {
       topicSlug: topic.slug,
       topicTitle: topic.title,
       topicDescription: topic.description,
@@ -668,7 +658,7 @@ export class SessionsService {
         liveSession._id,
         liveSession.currentLevel,
       );
-    const generatedQuestion = await this.generateLiveQuestion({
+    const generatedQuestion = await this.generateLiveQuestion(studentId, {
       topicSlug: topic.slug,
       topicTitle: topic.title,
       topicDescription: topic.description,
@@ -848,6 +838,7 @@ export class SessionsService {
     }
 
     const answers = await this.evaluateAnswers(
+      studentId,
       submittedAnswers,
       questionSet.questions,
     );
@@ -984,37 +975,24 @@ export class SessionsService {
   /**
    * Generates one live-session question with AI.
    *
+   * @param studentId Authenticated student ID.
    * @param context The live generation prompt context.
    * @returns The generated question.
    */
   private async generateLiveQuestion(
+    studentId: string,
     context: LiveGenerationPromptContext,
   ): Promise<GeneratedLiveQuestionResult> {
-    if (!this.togetherClient) {
-      throw new ServiceUnavailableException('AI is not configured');
-    }
-
     const prompt = createLiveGenerationUserPrompt(context);
-    const completion = await this.togetherClient.chat.completions.create({
-      model: this.aiModel,
-      response_format: generatedLiveQuestionResponseFormat,
+    const { text, model } = await this.inference.complete(studentId, {
+      instructions: QUESTION_GENERATION_SYSTEM_PROMPT,
+      input: prompt,
+      format: generatedLiveQuestionResponseFormat,
       temperature: 0.7,
-      messages: [
-        {
-          role: 'system',
-          content: QUESTION_GENERATION_SYSTEM_PROMPT,
-        },
-        {
-          role: 'user',
-          content: prompt,
-        },
-      ],
     });
-    const content = completion.choices[0]?.message?.content;
-    const text = this.extractCompletionText(content);
     const aiLogId = await this.aiService.createAiLog(
       AiLogOperation.QuestionGeneration,
-      this.aiModel,
+      model,
       prompt,
       text,
     );
@@ -1032,11 +1010,13 @@ export class SessionsService {
   /**
    * Evaluates submitted answers against matching question data.
    *
+   * @param studentId Authenticated student ID.
    * @param submittedAnswers The submitted answers.
    * @param questions The question set questions.
    * @returns The evaluated answer payloads.
    */
   private async evaluateAnswers(
+    studentId: string,
     submittedAnswers: SubmitAnswerItemDto[],
     questions: Question[],
   ): Promise<Answer[]> {
@@ -1056,7 +1036,10 @@ export class SessionsService {
       return answers.filter((answer): answer is Answer => answer !== null);
     }
 
-    const evaluations = await this.getWrittenAnswerEvaluations(writtenAnswers);
+    const evaluations = await this.getWrittenAnswerEvaluations(
+      studentId,
+      writtenAnswers,
+    );
 
     let writtenAnswerIndex = 0;
 
@@ -1127,33 +1110,20 @@ export class SessionsService {
   /**
    * Gets written answer evaluations from AI.
    *
+   * @param studentId Authenticated student ID.
    * @param writtenAnswers The submitted written answers and questions.
    * @returns The written answer evaluations.
    */
   private async getWrittenAnswerEvaluations(
+    studentId: string,
     writtenAnswers: SubmittedWrittenAnswer[],
   ): Promise<WrittenAnswerEvaluation[]> {
-    if (!this.togetherClient) {
-      throw new ServiceUnavailableException('AI is not configured');
-    }
-
-    const completion = await this.togetherClient.chat.completions.create({
-      model: this.aiModel,
-      response_format: writtenAnswerEvaluationResponseFormat,
+    const { text } = await this.inference.complete(studentId, {
+      instructions: WRITTEN_EVALUATION_SYSTEM_PROMPT,
+      input: this.createWrittenEvaluationUserPrompt(writtenAnswers),
+      format: writtenAnswerEvaluationResponseFormat,
       temperature: 0,
-      messages: [
-        {
-          role: 'system',
-          content: WRITTEN_EVALUATION_SYSTEM_PROMPT,
-        },
-        {
-          role: 'user',
-          content: this.createWrittenEvaluationUserPrompt(writtenAnswers),
-        },
-      ],
     });
-    const content = completion.choices[0]?.message?.content;
-    const text = this.extractCompletionText(content);
 
     return this.parseWrittenAnswerEvaluations(text);
   }
@@ -1177,20 +1147,6 @@ export class SessionsService {
         studentAnswer: submittedAnswer.answer,
       })),
     });
-  }
-
-  /**
-   * Extracts completion text from an AI message content value.
-   *
-   * @param content The completion message content.
-   * @returns The extracted completion text.
-   */
-  private extractCompletionText(content: unknown): string {
-    if (typeof content === 'string') {
-      return content;
-    }
-
-    throw new ServiceUnavailableException('AI response was empty');
   }
 
   /**

@@ -1,5 +1,4 @@
 import { NotFoundException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { Types } from 'mongoose';
 import {
   Question,
@@ -84,7 +83,7 @@ describe('SessionsService', () => {
   >;
   let generateLiveQuestion: jest.SpyInstance<
     Promise<{ question: Question; aiLogId: Types.ObjectId }>,
-    [context: unknown]
+    [studentId: string, context: unknown]
   >;
 
   beforeEach(() => {
@@ -138,13 +137,14 @@ describe('SessionsService', () => {
       liveSessionModel as never,
       setAttemptModel as never,
       sessionEvaluationModel as never,
-      { get: jest.fn() } as unknown as ConfigService,
+      { complete: jest.fn() } as never,
       aiService,
     );
     generateLiveQuestion = jest
       .spyOn(
         service as unknown as {
           generateLiveQuestion(
+            studentId: string,
             context: unknown,
           ): Promise<{ question: Question; aiLogId: Types.ObjectId }>;
         },
@@ -361,6 +361,7 @@ describe('SessionsService', () => {
       { $set: { currentLevel: 1 } },
     );
     expect(generateLiveQuestion).toHaveBeenCalledWith(
+      studentId,
       expect.objectContaining({ level: 1, questionNumber: 1 }),
     );
     expect(result.question).toEqual(nextLevelQuestion);
@@ -718,6 +719,7 @@ describe('SessionsService', () => {
     );
 
     expect(generateLiveQuestion).toHaveBeenCalledWith(
+      studentId,
       expect.objectContaining({
         level: 10,
         recentAcceptedQuestions: [
