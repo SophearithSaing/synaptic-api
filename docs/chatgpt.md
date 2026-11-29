@@ -11,11 +11,11 @@ Build this as an **AI provider** section in the signed-in user's settings.
 Keep the existing Synaptic login. The encryption key and OAuth tokens belong
 on the API servers; the frontend never reads or supplies them.
 
-| Action | API request | Success response |
-| --- | --- | --- |
-| Load settings | `GET /chatgpt` | `200` · `{ "linked": true, "model": "<assigned model>" }` or `{ "linked": false, "model": null }` |
-| Link or reconnect, **local API only** | `POST /chatgpt/link` (no body) | `201` · `{ "url": "…" }` |
-| Unlink | `DELETE /chatgpt` | `200` · `{ "revoked": true }` or `{ "revoked": false }` |
+| Action                                | API request                    | Success response                                                                                  |
+| ------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------- |
+| Load settings                         | `GET /chatgpt`                 | `200` · `{ "linked": true, "model": "<assigned model>" }` or `{ "linked": false, "model": null }` |
+| Link or reconnect, **local API only** | `POST /chatgpt/link` (no body) | `201` · `{ "url": "…" }`                                                                          |
+| Unlink                                | `DELETE /chatgpt`              | `200` · `{ "revoked": true }` or `{ "revoked": false }`                                           |
 
 Use the existing authenticated API client. For cross-origin cookie requests,
 include credentials (`withCredentials: true` in Angular). Mutations need the
