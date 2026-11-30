@@ -1,15 +1,19 @@
-import { ValidationPipe } from '@nestjs/common';
+import { ConsoleLogger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
 import { AppModule } from './app.module';
+import { requestLogging } from './common/logging/request-logging';
 
 /**
  * Starts the NestJS API server.
  */
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    logger: new ConsoleLogger({ json: true, colors: false }),
+  });
 
+  app.use(requestLogging);
   app.use(cookieParser());
 
   app.useBodyParser('json', { limit: '5mb' });
@@ -17,6 +21,7 @@ async function bootstrap(): Promise<void> {
 
   app.enableCors({
     credentials: true,
+    exposedHeaders: ['X-Request-ID'],
     origin: process.env.CLIENT_URL ?? 'http://localhost:4200',
   });
 
