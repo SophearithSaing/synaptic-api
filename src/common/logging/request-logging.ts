@@ -15,26 +15,9 @@ export function requestLogging(
   next: NextFunction,
 ): void {
   const requestId = randomUUID();
-  const project =
-    process.env.GOOGLE_CLOUD_PROJECT ?? process.env.GCLOUD_PROJECT;
-  const match = /^([a-f\d]{32})\/(\d{1,20})(?:;o=([01]))?$/.exec(
-    request.get('x-cloud-trace-context') ?? '',
-  );
-  const span = match ? BigInt(match[2]) : 0n;
-  const validTrace =
-    match &&
-    project &&
-    /^[a-zA-Z0-9:._-]+$/.test(project) &&
-    span > 0n &&
-    span <= 0xffffffffffffffffn;
   logContext.run(
     {
       requestId,
-      ...(validTrace && {
-        trace: `projects/${project}/traces/${match[1]}`,
-        spanId: span.toString(16).padStart(16, '0'),
-        sampled: match[3] === '1',
-      }),
     },
     () => {
       response.setHeader('X-Request-ID', requestId);

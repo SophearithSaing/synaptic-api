@@ -3,9 +3,6 @@ import { HttpException } from '@nestjs/common';
 
 interface LogContext {
   requestId: string;
-  trace?: string;
-  spanId?: string;
-  sampled?: boolean;
 }
 
 export const logContext = new AsyncLocalStorage<LogContext>();
@@ -31,9 +28,6 @@ export function appLog(
       event,
       timestamp: new Date().toISOString(),
       requestId: context?.requestId,
-      'logging.googleapis.com/trace': context?.trace,
-      'logging.googleapis.com/spanId': context?.spanId,
-      'logging.googleapis.com/trace_sampled': context?.sampled,
     }) + '\n',
   );
 }

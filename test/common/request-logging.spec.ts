@@ -89,11 +89,11 @@ describe('structured request logging', () => {
     expect(output.mock.calls.join('')).toContain('stackFrames');
   });
 
-  it('attaches the Cloud Run trace and converts its decimal span to hex', async () => {
+  it('ignores Cloud Trace configuration while retaining request correlation', async () => {
     const previous = process.env.GOOGLE_CLOUD_PROJECT;
     process.env.GOOGLE_CLOUD_PROJECT = 'synaptic-test';
     try {
-      await request(app.getHttpServer() as Server)
+      const result = await request(app.getHttpServer() as Server)
         .get('/ok')
         .set(
           'X-Cloud-Trace-Context',
@@ -104,11 +104,10 @@ describe('structured request logging', () => {
         ([line]) => JSON.parse(String(line)) as Record<string, unknown>,
       );
       for (const log of logs) {
-        expect(log['logging.googleapis.com/trace']).toBe(
-          'projects/synaptic-test/traces/1234567890abcdef1234567890abcdef',
-        );
-        expect(log['logging.googleapis.com/spanId']).toBe('00000000000000ff');
-        expect(log['logging.googleapis.com/trace_sampled']).toBe(true);
+        expect(log).not.toHaveProperty('logging.googleapis.com/trace');
+        expect(log).not.toHaveProperty('logging.googleapis.com/spanId');
+        expect(log).not.toHaveProperty('logging.googleapis.com/trace_sampled');
+        expect(log.requestId).toBe(result.headers['x-request-id']);
       }
     } finally {
       if (previous === undefined) delete process.env.GOOGLE_CLOUD_PROJECT;
