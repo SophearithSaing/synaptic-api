@@ -4,6 +4,10 @@ Operational events are single-line JSON on stdout. Cloud Run ingests these
 automatically; no logging SDK or extra service account permissions are needed.
 Nest startup logs also use JSON.
 
+The displayed `message` is human-readable (for example, **ChatGPT Connection
+Lookup**). The `event` field keeps its stable identifier
+(`chatgpt.connection.lookup`) for filters and alerts.
+
 ## Configuration
 
 Set `GOOGLE_CLOUD_PROJECT` to the Cloud Run project's ID (not its number).

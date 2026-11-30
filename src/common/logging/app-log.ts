@@ -27,7 +27,7 @@ export function appLog(
     JSON.stringify({
       ...fields,
       severity,
-      message: event,
+      message: event.split('.').map(eventWord).join(' '),
       event,
       timestamp: new Date().toISOString(),
       requestId: context?.requestId,
@@ -36,6 +36,21 @@ export function appLog(
       'logging.googleapis.com/trace_sampled': context?.sampled,
     }) + '\n',
   );
+}
+
+/**
+ * Formats event words for readable Cloud Logging messages.
+ *
+ * @param word One segment of a structured event name.
+ * @returns Display label preserving product names and acronyms.
+ */
+function eventWord(word: string): string {
+  const labels: Record<string, string> = {
+    chatgpt: 'ChatGPT',
+    ai: 'AI',
+    http: 'HTTP',
+  };
+  return labels[word] ?? word.charAt(0).toUpperCase() + word.slice(1);
 }
 
 /**
