@@ -47,6 +47,9 @@ $ npm run start:prod
 For optional per-user ChatGPT inference, see
 [Link a ChatGPT subscription](docs/chatgpt.md).
 
+For Cloud Run diagnostics and log queries, see
+[Production logging](docs/logging.md).
+
 ## Run tests
 
 ```bash
