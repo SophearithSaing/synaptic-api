@@ -4,16 +4,16 @@ Operational events are single-line JSON on stdout. Cloud Run ingests these
 automatically; no logging SDK or extra service account permissions are needed.
 Nest startup logs also use JSON.
 
+The displayed `message` is human-readable (for example, **ChatGPT Connection
+Lookup**). The `event` field keeps its stable identifier
+(`chatgpt.connection.lookup`) for filters and alerts.
+
 ## Configuration
 
-Set `GOOGLE_CLOUD_PROJECT` to the Cloud Run project's ID (not its number).
-`GCLOUD_PROJECT` is accepted as a fallback. Cloud Run does not necessarily
-populate these environment variables for your application.
-
-When a request includes a valid `X-Cloud-Trace-Context`, logs carry Google's
-special trace/span fields and appear alongside the corresponding request log.
-Without the header or project setting, request-ID correlation still works.
-Tracing fields correlate logs; they do not create exported tracing spans.
+No project-ID environment variable or Cloud Trace configuration is required.
+App logs do not emit trace/span fields or process `X-Cloud-Trace-Context`.
+You can remove `GOOGLE_CLOUD_PROJECT` and `GCLOUD_PROJECT` from this app's
+deployment configuration if no other service or library needs them.
 
 Every request receives a generated `X-Request-ID` response header, exposed
 through CORS for the frontend. Include it in bug reports. Do not share auth
@@ -77,8 +77,8 @@ jsonPayload.event=("ai.provider.failed" OR "ai.stream.failed")
 ```
 
 After deploying, call `POST /ai/test` while authenticated. Check its
-`X-Request-ID`, find the completed request and AI events, then open the
-associated trace/request log. Also try an unauthenticated protected GET:
+`X-Request-ID` and find the completed request and AI events using the
+request-ID query above. Also try an unauthenticated protected GET:
 its completion should show `401`, not `500`.
 
 Use Cloud Run's built-in request metrics for alerts on 5xx rate and latency.

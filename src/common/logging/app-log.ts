@@ -3,9 +3,6 @@ import { HttpException } from '@nestjs/common';
 
 interface LogContext {
   requestId: string;
-  trace?: string;
-  spanId?: string;
-  sampled?: boolean;
 }
 
 export const logContext = new AsyncLocalStorage<LogContext>();
@@ -27,15 +24,27 @@ export function appLog(
     JSON.stringify({
       ...fields,
       severity,
-      message: event,
+      message: event.split('.').map(eventWord).join(' '),
       event,
       timestamp: new Date().toISOString(),
       requestId: context?.requestId,
-      'logging.googleapis.com/trace': context?.trace,
-      'logging.googleapis.com/spanId': context?.spanId,
-      'logging.googleapis.com/trace_sampled': context?.sampled,
     }) + '\n',
   );
+}
+
+/**
+ * Formats event words for readable Cloud Logging messages.
+ *
+ * @param word One segment of a structured event name.
+ * @returns Display label preserving product names and acronyms.
+ */
+function eventWord(word: string): string {
+  const labels: Record<string, string> = {
+    chatgpt: 'ChatGPT',
+    ai: 'AI',
+    http: 'HTTP',
+  };
+  return labels[word] ?? word.charAt(0).toUpperCase() + word.slice(1);
 }
 
 /**
