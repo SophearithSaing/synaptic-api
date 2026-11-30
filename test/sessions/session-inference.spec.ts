@@ -10,6 +10,10 @@ describe('session inference routing', () => {
     temperature: 0.7,
   };
 
+  beforeEach(() => {
+    jest.spyOn(process.stdout, 'write').mockImplementation(() => true);
+  });
+
   afterEach(() => jest.restoreAllMocks());
 
   it('uses only the linked student’s token and model for ChatGPT requests', async () => {
@@ -82,5 +86,33 @@ describe('session inference routing', () => {
     );
     await expect(service.complete('alice', prompt)).rejects.toThrow('ChatGPT');
     expect(http).toHaveBeenCalledTimes(1);
+  });
+
+  it('records terminal stream error codes without logging provider messages', async () => {
+    const output = jest
+      .spyOn(process.stdout, 'write')
+      .mockImplementation(() => true);
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        `data: ${JSON.stringify({
+          type: 'response.failed',
+          response: {
+            error: {
+              code: 'subscription_sharing_usage_limit_exceeded',
+              message: 'private token',
+            },
+          },
+        })}\n\n`,
+        { headers: { 'content-type': 'text/event-stream' } },
+      ),
+    );
+    const service = new SessionInferenceService(new ConfigService(), {
+      resolve: () =>
+        Promise.resolve({ model: 'assigned', accessToken: 'private' }),
+    } as never);
+    await expect(service.complete('alice', prompt)).rejects.toThrow('ChatGPT');
+    const logs = output.mock.calls.join('');
+    expect(logs).toContain('subscription_sharing_usage_limit_exceeded');
+    expect(logs).not.toContain('private');
   });
 });

@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { HttpException } from '@nestjs/common';
 
 interface LogContext {
   requestId: string;
@@ -49,16 +50,14 @@ export function safeError(error: unknown): Record<string, unknown> {
     code?: unknown;
     request_id?: unknown;
   } | null;
-  const identifier = (input: unknown): string | undefined =>
-    typeof input === 'string' && /^[a-zA-Z0-9_.:-]{1,160}$/.test(input)
-      ? input
-      : undefined;
   return {
     upstreamStatus:
-      typeof value?.status === 'number' ? value.status : undefined,
+      !(error instanceof HttpException) && typeof value?.status === 'number'
+        ? value.status
+        : undefined,
     errorCode: identifier(value?.code),
     providerRequestId: identifier(value?.request_id),
-    errorType: error instanceof Error ? identifier(error.name) : 'UnknownError',
+    errorType: error instanceof Error ? identifier(error.name) : undefined,
     stackFrames:
       error instanceof Error
         ? error.stack
@@ -67,4 +66,16 @@ export function safeError(error: unknown): Record<string, unknown> {
             .slice(0, 15)
         : undefined,
   };
+}
+
+/**
+ * Restricts provider identifiers to short tokens without URL or body content.
+ *
+ * @param input Untrusted diagnostic identifier.
+ * @returns Valid identifier, or undefined.
+ */
+function identifier(input: unknown): string | undefined {
+  return typeof input === 'string' && /^[a-zA-Z0-9_.:-]{1,160}$/.test(input)
+    ? input
+    : undefined;
 }
