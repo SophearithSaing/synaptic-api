@@ -10,6 +10,7 @@ import Together from 'together-ai';
 import type { CompletionCreateParams } from 'together-ai/resources/chat.mjs';
 import { ChatGptAccessService } from '../../chatgpt/chatgpt-access.service';
 import { AiModel } from './sessions-ai.enum';
+import { appLog, safeError } from '../../common/logging/app-log';
 
 interface SessionPrompt {
   instructions: string;
@@ -89,7 +90,48 @@ export class SessionInferenceService {
     model: string;
     provider: 'chatgpt' | 'together';
   }> {
+    const startedAt = performance.now();
+    const operation = prompt.format.json_schema.name;
+    try {
+      const result = await this.runComplete(studentId, prompt);
+      appLog('INFO', 'ai.request.completed', {
+        operation,
+        provider: result.provider,
+        model: result.model,
+        durationMs: Math.round(performance.now() - startedAt),
+      });
+      return result;
+    } catch (error) {
+      appLog('ERROR', 'ai.request.failed', {
+        operation,
+        durationMs: Math.round(performance.now() - startedAt),
+        ...safeError(error),
+      });
+      throw error;
+    }
+  }
+
+  /**
+   * Resolves credentials and calls the selected provider without fallback.
+   *
+   * @param studentId Authenticated student ID.
+   * @param prompt Session task and response schema.
+   * @returns Completion and verified routing details.
+   */
+  private async runComplete(
+    studentId: string,
+    prompt: SessionPrompt,
+  ): Promise<{
+    text: string;
+    model: string;
+    provider: 'chatgpt' | 'together';
+  }> {
     const link = await this.access.resolve(studentId);
+    appLog('INFO', 'ai.request.started', {
+      operation: prompt.format.json_schema.name,
+      provider: link ? 'chatgpt' : 'together',
+      model: link?.model ?? this.togetherModel,
+    });
     if (link) {
       const text = await this.requestChatGpt(
         link.accessToken,
@@ -100,15 +142,25 @@ export class SessionInferenceService {
     }
     if (!this.together)
       throw new ServiceUnavailableException('AI is not configured');
-    const completion = await this.together.chat.completions.create({
-      model: this.togetherModel,
-      response_format: prompt.format,
-      temperature: prompt.temperature,
-      messages: [
-        { role: 'system', content: prompt.instructions },
-        { role: 'user', content: prompt.input },
-      ],
-    });
+    const completion = await this.together.chat.completions
+      .create({
+        model: this.togetherModel,
+        response_format: prompt.format,
+        temperature: prompt.temperature,
+        messages: [
+          { role: 'system', content: prompt.instructions },
+          { role: 'user', content: prompt.input },
+        ],
+      })
+      .catch((error: unknown) => {
+        appLog('ERROR', 'ai.provider.failed', {
+          provider: 'together',
+          model: this.togetherModel,
+          operation: prompt.format.json_schema.name,
+          ...safeError(error),
+        });
+        throw error;
+      });
     const text = completion.choices[0]?.message?.content;
     if (typeof text !== 'string')
       throw new ServiceUnavailableException('AI response was empty');
@@ -134,24 +186,59 @@ export class SessionInferenceService {
       maxRetries: 0,
       timeout: 90000,
     });
+    const startedAt = performance.now();
+    let completed = false;
     try {
-      const events = await client.responses.create({
+      const { data: events, request_id: providerRequestId } =
+        await client.responses
+          .create({
+            model,
+            instructions: prompt.instructions,
+            input: [{ role: 'user', content: prompt.input }],
+            text: {
+              format: {
+                type: 'json_schema',
+                name: prompt.format.json_schema.name,
+                schema: prompt.format.json_schema.schema ?? {},
+                strict: false,
+              },
+            },
+            store: false,
+            stream: true,
+          })
+          .withResponse();
+      appLog('INFO', 'ai.provider.connected', {
+        provider: 'chatgpt',
         model,
-        instructions: prompt.instructions,
-        input: [{ role: 'user', content: prompt.input }],
-        text: {
-          format: {
-            type: 'json_schema',
-            name: prompt.format.json_schema.name,
-            schema: prompt.format.json_schema.schema ?? {},
-            strict: false,
-          },
-        },
-        store: false,
-        stream: true,
+        operation: prompt.format.json_schema.name,
+        ...safeError({ request_id: providerRequestId }),
       });
       for await (const event of events) {
+        if (event.type === 'response.failed') {
+          appLog('ERROR', 'ai.stream.failed', {
+            provider: 'chatgpt',
+            model,
+            operation: prompt.format.json_schema.name,
+            ...safeError(event.response.error),
+          });
+        }
+        if (event.type === 'response.incomplete') {
+          appLog('WARNING', 'ai.stream.incomplete', {
+            provider: 'chatgpt',
+            model,
+            operation: prompt.format.json_schema.name,
+          });
+        }
+        if (event.type === 'error') {
+          appLog('ERROR', 'ai.stream.failed', {
+            provider: 'chatgpt',
+            model,
+            operation: prompt.format.json_schema.name,
+            ...safeError(event),
+          });
+        }
         if (event.type === 'response.completed') {
+          completed = true;
           const text = event.response.output
             .flatMap((item) =>
               item.type === 'message'
@@ -165,12 +252,26 @@ export class SessionInferenceService {
         }
       }
     } catch (error) {
+      appLog('ERROR', 'ai.provider.failed', {
+        provider: 'chatgpt',
+        model,
+        operation: prompt.format.json_schema.name,
+        ...safeError(error),
+      });
       if (error instanceof OpenAI.APIError && error.status === 401)
         throw new ConflictException('Reconnect your ChatGPT account');
       if (error instanceof OpenAI.APIError && error.status === 404)
         throw new ConflictException(
           'Model unavailable; reconnect your ChatGPT account',
         );
+    } finally {
+      appLog(completed ? 'INFO' : 'WARNING', 'ai.stream.finished', {
+        provider: 'chatgpt',
+        model,
+        completed,
+        operation: prompt.format.json_schema.name,
+        durationMs: Math.round(performance.now() - startedAt),
+      });
     }
     throw new BadGatewayException(
       'ChatGPT did not complete the request; check model access and plan limits',

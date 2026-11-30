@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { ChatGptConnection } from './chatgpt-connection.schema';
 import { ChatGptVault } from './chatgpt-vault';
 import { getDefaultModel } from './default-model';
+import { appLog, safeError } from '../common/logging/app-log';
 
 export interface ChatGptAccess {
   model: string;
@@ -30,7 +31,12 @@ export class ChatGptAccessService {
    * @returns Current model, bearer token and credential revision, or null.
    */
   async resolve(userId: string): Promise<ChatGptAccess | null> {
+    const lookupStartedAt = performance.now();
     const link = await this.connections.findById(userId).lean().exec();
+    appLog('INFO', 'chatgpt.connection.lookup', {
+      linked: Boolean(link),
+      durationMs: Math.round(performance.now() - lookupStartedAt),
+    });
     if (!link) return null;
     const grant = this.vault.open(userId, link.credentials);
     if (grant.expiresAt > Date.now() + 30000) {
@@ -55,9 +61,13 @@ export class ChatGptAccessService {
         { $set: { refreshingUntil } },
       )
       .exec();
-    if (!lock.matchedCount)
+    if (!lock.matchedCount) {
+      appLog('WARNING', 'chatgpt.refresh.busy');
       throw new ConflictException('ChatGPT connection is updating; retry');
+    }
     const owner = { ...revision, refreshingUntil };
+    const refreshStartedAt = performance.now();
+    appLog('INFO', 'chatgpt.refresh.started');
     try {
       const response = await fetch(
         'https://auth.openai.com/api/accounts/oauth/token',
@@ -72,10 +82,17 @@ export class ChatGptAccessService {
           }),
         },
       );
-      if (!response.ok)
+      if (!response.ok) {
+        appLog('WARNING', 'chatgpt.refresh.rejected', {
+          ...safeError({
+            status: response.status,
+            request_id: response.headers.get('x-request-id'),
+          }),
+        });
         throw new BadGatewayException(
           'Cannot renew ChatGPT access; reconnect if the problem persists',
         );
+      }
       const tokens = z
         .object({
           access_token: z.string().min(1),
@@ -106,6 +123,9 @@ export class ChatGptAccessService {
         .exec();
       if (!updated.matchedCount)
         throw new ConflictException('ChatGPT connection changed');
+      appLog('INFO', 'chatgpt.refresh.completed', {
+        durationMs: Math.round(performance.now() - refreshStartedAt),
+      });
       return this.resolveModel(
         userId,
         link.model,
@@ -113,6 +133,10 @@ export class ChatGptAccessService {
         tokens.access_token,
       );
     } catch (error) {
+      appLog('ERROR', 'chatgpt.refresh.failed', {
+        durationMs: Math.round(performance.now() - refreshStartedAt),
+        ...safeError(error),
+      });
       await this.connections
         .updateOne(owner, { $unset: { refreshingUntil: 1 } })
         .exec();
