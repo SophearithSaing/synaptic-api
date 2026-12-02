@@ -96,6 +96,9 @@ and `OPTIONS` requests do not require the CSRF header.
 | `POST`   | `/sessions/live/continue`      | Yes  | User/Admin | Return current or next pending live question.                  |
 | `POST`   | `/sessions/live/reject`        | Yes  | User/Admin | Reject pending live question and return replacement.           |
 | `POST`   | `/sessions/live/submit-answer` | Yes  | User/Admin | Submit one live answer and receive feedback.                   |
+| `GET`    | `/sessions/live/:id/practice` | Yes | User/Admin | List completed levels available for practice. |
+| `GET`    | `/sessions/live/:id/practice/:level` | Yes | User/Admin | Load saved questions without answer keys. |
+| `POST`   | `/sessions/live/:id/practice/:level/submit` | Yes | User/Admin | Grade saved MCQs locally and return written self-review references. |
 
 ## Common errors
 
@@ -1273,6 +1276,133 @@ Important errors:
 
 ---
 
+## Live session practice endpoints
+
+Practice is separate from live progression. The user can choose **any**
+completed level from their own live session: at active level `10`, levels
+`0–9` are eligible. A passed saved attempt is required; current and future
+levels are unavailable. A fully completed session includes its final level.
+
+Practice never generates questions or calls AI. It does not create attempts,
+save new answers, overwrite original scores, or advance the live session.
+The client chooses the next level; do not call `/sessions/live/continue`
+for practice navigation.
+
+All three endpoints require authentication and verify session ownership.
+They return `Cache-Control: no-store`. IDs are Mongo ObjectIds and `level`
+is an integer. Only the submission endpoint requires `X-CSRF-Token`.
+
+### `GET /sessions/live/:id/practice`
+
+Lists levels with passed attempts, sorted ascending. No request body.
+
+Response `200`:
+
+```json
+{
+  "sessionId": "<live-session-id>",
+  "levels": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+}
+```
+
+The list can be empty. This does not list sessions; use
+`/sessions/live/in-progress` to find active live session IDs.
+
+### `GET /sessions/live/:id/practice/:level`
+
+Loads the latest passed attempt's saved live question set for the requested
+level, not a topic-wide or another user's set. No request body.
+
+Response `200`:
+
+```json
+{
+  "sessionId": "<live-session-id>",
+  "level": 7,
+  "questions": [
+    {
+      "id": "q1",
+      "type": "mcq",
+      "prompt": "Which memory area stores function call frames?",
+      "options": [
+        { "id": "a", "text": "Stack" },
+        { "id": "b", "text": "Heap" }
+      ],
+      "targetConcepts": ["stack-memory"]
+    }
+  ]
+}
+```
+
+Written questions have `type: "written"` and may omit `options`.
+Correct answers, feedback, rubrics, and original submissions are not exposed.
+
+### `POST /sessions/live/:id/practice/:level/submit`
+
+Requires `X-CSRF-Token`. Submit every question exactly once. Use saved
+option IDs for MCQs and free text for written answers.
+
+Request:
+
+```json
+{
+  "answers": [
+    { "questionId": "q1", "answer": "a" }
+  ]
+}
+```
+
+Response `200`:
+
+```json
+{
+  "sessionId": "<live-session-id>",
+  "level": 7,
+  "mcqScore": 1,
+  "answers": [
+    {
+      "questionId": "q1",
+      "answer": "a",
+      "reviewMode": "graded",
+      "score": 1,
+      "correctAnswer": "a",
+      "correctAnswerText": "Stack",
+      "feedback": "Correct. The stack stores call frames.",
+      "referenceFeedback": null
+    }
+  ]
+}
+```
+
+- MCQs receive `score: 1` or `0` and the saved correct/incorrect feedback.
+- Written answers receive `reviewMode: "self-review"`, `score: null`,
+  `feedback: null`, and `correctAnswerText: null`. `correctAnswer` and
+  `referenceFeedback` come from the original passed attempt. That feedback
+  refers to the original answer, **not** the new practice answer.
+- `mcqScore` is the average MCQ score from `0` to `1`, or `null` when the
+  level contains only written questions. It is not a live progression score.
+- Results follow the saved question order, regardless of submission order.
+- There is no automatic advancement or persisted practice progress.
+
+After submission, the UI can offer **Repeat**, **Choose level**, or **Next**.
+For **Next**, load the next available level from the list endpoint. At the
+last available level, hide or disable **Next**. The user never needs to start
+at level `0`.
+
+Important errors for practice:
+
+- `400 Bad Request`: invalid ID/integer, malformed body, missing/duplicate/
+  unknown questions, or an MCQ answer that is not a saved option ID.
+- `401 Unauthorized`: missing or invalid login.
+- `403 Invalid CSRF token`: submission without a matching token.
+- `404 Live session not found`: session is missing or belongs to another user.
+- `404 Completed level not found`: active/future level or no passed attempt.
+- `404 Saved question set not found`: referenced practice material was deleted.
+- `404 Saved written reference not found` / `Saved MCQ answer not found`:
+  persisted reference material is incomplete. No AI fallback is attempted.
+
+---
+
 ## Data model reference
 
 ### Session
@@ -1387,6 +1517,8 @@ For MCQ answers, `answer` and `correctAnswer` are option IDs, while
 
 ## Endpoint coverage summary
 
-- Implemented endpoints documented: 38 (counted by HTTP method and path).
+- Implemented endpoints documented: 41 (counted by HTTP method and path).
 - Includes per-user ChatGPT status, local linking/callback, unlinking, and
   the authenticated AI inference test.
+- Includes owned live-session practice level listing, question loading, and
+  inference-free answer submission.
