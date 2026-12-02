@@ -1,21 +1,35 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import {
   QuestionSet,
   QuestionSetDocument,
   QuestionSetType,
+  QuestionType,
+  Question,
 } from '../../questions/schemas/question-set.schema';
 import {
   LiveSession,
   LiveSessionDocument,
 } from '../schemas/live-session.schema';
 import { SessionStatus } from '../schemas/session.schema';
-import { SetAttempt, SetAttemptDocument } from '../schemas/set-attempt.schemas';
+import {
+  Answer,
+  SetAttempt,
+  SetAttemptDocument,
+} from '../schemas/set-attempt.schemas';
 import {
   PracticeLevelResponse,
   PracticeLevelsResponse,
+  PracticeAnswerResult,
+  PracticeSubmitResponse,
+  SubmitPracticeDto,
 } from './live-practice.dto';
+import { SubmitAnswerItemDto } from '../dtos/session.dto';
 
 @Injectable()
 export class LivePracticeService {
@@ -77,6 +91,102 @@ export class LivePracticeService {
         }),
         targetConcepts: question.targetConcepts,
       })),
+    };
+  }
+
+  /**
+   * Checks MCQs locally and returns saved references for written self-review.
+   *
+   * @param userId Authenticated student ID.
+   * @param sessionId Live session ID.
+   * @param level Completed level being practiced.
+   * @param body One answer for every saved question.
+   * @returns Ephemeral feedback without persisting or advancing progress.
+   */
+  async submit(
+    userId: string,
+    sessionId: string,
+    level: number,
+    body: SubmitPracticeDto,
+  ): Promise<PracticeSubmitResponse> {
+    const { questionSet, attempt } = await this.load(userId, sessionId, level);
+    const submitted = new Map(
+      body.answers.map((item) => [item.questionId, item]),
+    );
+    if (
+      submitted.size !== body.answers.length ||
+      submitted.size !== questionSet.questions.length ||
+      questionSet.questions.some((question) => !submitted.has(question.id))
+    ) {
+      throw new BadRequestException(
+        'Submit each practice question exactly once',
+      );
+    }
+    const answers = questionSet.questions.map((question) =>
+      this.checkAnswer(question, submitted.get(question.id)!, attempt.answers),
+    );
+    const scores = answers.flatMap((item) =>
+      item.score === null ? [] : [item.score],
+    );
+    return {
+      sessionId,
+      level,
+      answers,
+      mcqScore: scores.length
+        ? scores.reduce((sum, score) => sum + score, 0) / scores.length
+        : null,
+    };
+  }
+
+  /**
+   * Evaluates a saved MCQ or exposes a saved written reference.
+   *
+   * @param question Original generated question.
+   * @param submitted Current practice answer.
+   * @param references Original passed-attempt feedback.
+   * @returns Local evaluation or explicitly ungraded self-review.
+   */
+  private checkAnswer(
+    question: Question,
+    submitted: SubmitAnswerItemDto,
+    references: Answer[],
+  ): PracticeAnswerResult {
+    if (question.type === QuestionType.Written) {
+      const reference = references.find(
+        (item) => item.questionId === question.id,
+      );
+      if (!reference)
+        throw new NotFoundException('Saved written reference not found');
+      return {
+        questionId: question.id,
+        answer: submitted.answer,
+        reviewMode: 'self-review',
+        score: null,
+        correctAnswer: reference.correctAnswer,
+        correctAnswerText: null,
+        feedback: null,
+        referenceFeedback: reference.feedback,
+      };
+    }
+    const correct = question.options?.find(
+      (item) => item.id === question.correctOptionId,
+    );
+    if (!correct) throw new NotFoundException('Saved MCQ answer not found');
+    if (!question.options?.some((item) => item.id === submitted.answer)) {
+      throw new BadRequestException('Answer must be a saved option ID');
+    }
+    const passed = submitted.answer === correct.id;
+    return {
+      questionId: question.id,
+      answer: submitted.answer,
+      reviewMode: 'graded',
+      score: passed ? 1 : 0,
+      correctAnswer: correct.id,
+      correctAnswerText: correct.text,
+      feedback: passed
+        ? question.feedback.correct
+        : question.feedback.incorrect,
+      referenceFeedback: null,
     };
   }
 

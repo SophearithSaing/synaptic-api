@@ -29,3 +29,21 @@ export interface PracticeLevelResponse {
   level: number;
   questions: PracticeQuestion[];
 }
+
+export interface PracticeAnswerResult {
+  questionId: string;
+  answer: string;
+  reviewMode: 'graded' | 'self-review';
+  score: number | null;
+  correctAnswer: string;
+  correctAnswerText: string | null;
+  feedback: string | null;
+  referenceFeedback: string | null;
+}
+
+export interface PracticeSubmitResponse {
+  sessionId: string;
+  level: number;
+  mcqScore: number | null;
+  answers: PracticeAnswerResult[];
+}

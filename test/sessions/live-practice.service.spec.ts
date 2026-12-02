@@ -136,4 +136,118 @@ describe('live practice reads', () => {
     );
     expect(questionSets.findOne).not.toHaveBeenCalled();
   });
+
+  it('checks MCQs repeatedly without modifying live progress or original questions', async () => {
+    const before = JSON.stringify({ session, question });
+    const correct = await service.submit(userId, sessionId, 7, {
+      answers: [{ questionId: 'q1', answer: 'a' }],
+    });
+    expect(correct.mcqScore).toBe(1);
+    expect(correct.answers[0]).toMatchObject({
+      score: 1,
+      reviewMode: 'graded',
+      correctAnswer: 'a',
+      feedback: 'Yes',
+    });
+    const incorrect = await service.submit(userId, sessionId, 7, {
+      answers: [{ questionId: 'q1', answer: 'b' }],
+    });
+    expect(incorrect.mcqScore).toBe(0);
+    expect(incorrect.answers[0].feedback).toBe('No');
+    expect(JSON.stringify({ session, question })).toBe(before);
+  });
+
+  it.each([
+    { answers: [] },
+    {
+      answers: [
+        { questionId: 'q1', answer: 'a' },
+        { questionId: 'q1', answer: 'b' },
+      ],
+    },
+    { answers: [{ questionId: 'other', answer: 'a' }] },
+    { answers: [{ questionId: 'q1', answer: 'not-an-option' }] },
+  ])(
+    'rejects incomplete, duplicate, unknown or invalid-option submissions',
+    async ({ answers }) => {
+      await expect(
+        service.submit(userId, sessionId, 7, { answers }),
+      ).rejects.toThrow();
+    },
+  );
+
+  it('returns saved written references without reusing old scores for new answers', async () => {
+    const written = { ...question, id: 'written', type: QuestionType.Written };
+    questionSets.findOne.mockReturnValue({
+      exec: () => Promise.resolve({ questions: [question, written] }),
+    });
+    attempts.findOne.mockReturnValue({
+      sort: () => ({
+        exec: () =>
+          Promise.resolve({
+            questionSet: questionSetId,
+            answers: [
+              {
+                questionId: 'written',
+                correctAnswer: 'Saved reference',
+                feedback: 'Original feedback',
+                score: 0.9,
+              },
+            ],
+          }),
+      }),
+    });
+    const result = await service.submit(userId, sessionId, 7, {
+      answers: [
+        { questionId: 'written', answer: 'A brand new answer' },
+        { questionId: 'q1', answer: 'a' },
+      ],
+    });
+    expect(result.mcqScore).toBe(1);
+    expect(result.answers[1]).toEqual({
+      questionId: 'written',
+      answer: 'A brand new answer',
+      reviewMode: 'self-review',
+      score: null,
+      correctAnswer: 'Saved reference',
+      correctAnswerText: null,
+      feedback: null,
+      referenceFeedback: 'Original feedback',
+    });
+  });
+
+  it('returns no aggregate score for written-only practice', async () => {
+    questionSets.findOne.mockReturnValue({
+      exec: () =>
+        Promise.resolve({
+          questions: [{ ...question, type: QuestionType.Written }],
+        }),
+    });
+    attempts.findOne.mockReturnValue({
+      sort: () => ({
+        exec: () =>
+          Promise.resolve({
+            questionSet: questionSetId,
+            answers: [
+              {
+                questionId: 'q1',
+                correctAnswer: 'Saved',
+                feedback: 'Feedback',
+              },
+            ],
+          }),
+      }),
+    });
+    const result = await service.submit(userId, sessionId, 7, {
+      answers: [{ questionId: 'q1', answer: 'New' }],
+    });
+    expect(result.mcqScore).toBeNull();
+  });
+
+  it('rejects missing saved sets instead of generating replacements', async () => {
+    questionSets.findOne.mockReturnValue({ exec: () => Promise.resolve(null) });
+    await expect(service.get(userId, sessionId, 7)).rejects.toThrow(
+      'Saved question set',
+    );
+  });
 });
