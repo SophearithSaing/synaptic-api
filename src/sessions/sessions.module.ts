@@ -22,6 +22,8 @@ import { AiModule } from '../ai/ai.module';
 import { ChatGptModule } from '../chatgpt/chatgpt.module';
 import { SessionInferenceService } from './ai/session-inference.service';
 import { InferenceTestController } from './ai/inference-test.controller';
+import { LivePracticeController } from './practice/live-practice.controller';
+import { LivePracticeService } from './practice/live-practice.service';
 
 @Module({
   imports: [
@@ -37,7 +39,11 @@ import { InferenceTestController } from './ai/inference-test.controller';
       { name: Topic.name, schema: TopicSchema },
     ]),
   ],
-  controllers: [SessionsController, InferenceTestController],
-  providers: [SessionsService, SessionInferenceService],
+  controllers: [
+    SessionsController,
+    InferenceTestController,
+    LivePracticeController,
+  ],
+  providers: [SessionsService, SessionInferenceService, LivePracticeService],
 })
 export class SessionsModule {}
